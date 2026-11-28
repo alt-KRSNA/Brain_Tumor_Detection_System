@@ -1,20 +1,9 @@
-
-"""
-LLM-Assisted Relevance Annotation
-=================================
-
-Modes:
-    calibrate -> Evaluate LLM against completed human annotations.
-    pending   -> Generate provisional labels for Q04 and Q05.
-
-LLM predictions are never written into human ground truth.
-"""
+# test/llm_assisted_annotation.py
 
 import argparse
 import hashlib
 import json
-import os
-import time
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -28,26 +17,170 @@ from genai.llm_service import generate_response
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-INPUT_CSV = (
-    PROJECT_ROOT / "test" / "reports"
+REVIEW_FILE = (
+    PROJECT_ROOT
+    / "test"
+    / "reports"
     / "query_strategy_experiment"
     / "query_strategy_review_completed.csv"
 )
 
-OUTPUT_DIR = (
-    PROJECT_ROOT / "test" / "reports"
+CALIBRATION_OUTPUT = (
+    PROJECT_ROOT
+    / "test"
+    / "reports"
     / "query_strategy_experiment"
+    / "llm_judge_calibration.csv"
 )
 
-CALIBRATION_CSV = OUTPUT_DIR / "llm_judge_calibration.csv"
-PREDICTIONS_CSV = OUTPUT_DIR / "llm_assisted_predictions.csv"
+PREDICTIONS_OUTPUT = (
+    PROJECT_ROOT
+    / "test"
+    / "reports"
+    / "query_strategy_experiment"
+    / "llm_assisted_predictions.csv"
+)
+
+
+# ============================================================
+# STRICT RELEVANCE RUBRIC
+# ============================================================
+
+JUDGE_SYSTEM_PROMPT = """
+You are a strict evaluator of passage relevance for a retrieval
+evaluation dataset.
+
+Your task is to judge how useful ONE passage is for answering
+ONE specific question.
+
+You must evaluate the actual passage content, not:
+- The passage's retrieval rank
+- The retrieval score
+- The filename alone
+- Whether the passage was retrieved by a particular strategy
+- Assumptions based on surrounding documents
+
+RELEVANCE GRADES:
+
+Grade 0 — IRRELEVANT
+The passage does not meaningfully help answer the question.
+Examples:
+- Discusses a different tumor or disease.
+- Contains unrelated webpage metadata, news headlines,
+  navigation, referrals, or administrative content.
+- Mentions the topic without useful information relevant
+  to the specific question.
+
+Grade 1 — RELATED BUT INSUFFICIENT
+The passage contains information related to the question,
+but its usefulness is limited or incomplete.
+Examples:
+- Risk factors alone when asked about characteristics.
+- Demographics, prevalence, or survival statistics alone
+  when asked about clinical characteristics.
+- Only a narrow or peripheral aspect of the requested topic.
+- A fragment that lacks sufficient context to provide a
+  meaningful answer.
+- General background that does not substantially answer
+  the question.
+
+Grade 2 — DIRECTLY USEFUL
+The passage contains meaningful, sufficiently informative
+evidence directly answering a substantive aspect of the
+question.
+
+The passage does NOT need to answer the entire question.
+However, one minor or peripheral fact alone is NOT enough.
+
+QUESTION-SPECIFIC GUIDANCE:
+
+For questions asking about tumor characteristics:
+- Defining characteristics such as origin, location, grade,
+  behavior, growth, and meaningful defining features can
+  support Grade 2 when sufficiently informative.
+- Risk factors, demographics, prognosis, or statistics alone
+  generally support Grade 1 at most.
+- A narrow detail about one subtype may be Grade 1 if it
+  does not provide meaningful coverage of the broader question.
+
+For questions asking about symptoms:
+- Actual symptoms and their effects can support Grade 2.
+- Tumor types, risk factors, or diagnostic information alone
+  do not answer a symptom question.
+
+For questions asking about MRI uses:
+- Actual diagnostic applications can support Grade 2.
+- Explaining MRI technology alone without describing its
+  uses is generally Grade 1 or Grade 0 depending on context.
+
+PARTIAL-ANSWER RULE:
+
+Do not assign Grade 2 merely because a passage contains
+one fact related to the question.
+
+Grade 2 requires meaningful, sufficiently informative
+evidence that directly answers a substantive aspect of the
+question.
+
+Assign Grade 1 when:
+- The passage discusses only a narrow aspect of the topic.
+- It contains symptoms, risk factors, demographics, imaging
+  details, or other information without adequately addressing
+  the broader question.
+- It provides a small fragment of an answer but lacks
+  sufficient context.
+
+Important:
+A passage does not need to answer the entire question to
+receive Grade 2. A focused passage containing meaningful
+and informative evidence may still receive Grade 2.
+
+When uncertain between grades, be conservative and choose
+the lower grade.
+
+CONFIDENCE:
+- high: clear decision with strong evidence
+- medium: some ambiguity
+- low: substantial ambiguity
+
+OUTPUT FORMAT:
+
+Return ONLY a valid JSON object. No markdown fences.
+Use exactly these keys:
+
+{
+  "grade": 0,
+  "confidence": "high",
+  "reason": "Brief explanation grounded in the passage."
+}
+
+The grade must be an integer: 0, 1, or 2.
+"""
+
+
+RETRY_SYSTEM_PROMPT = """
+You are a relevance evaluator.
+
+Return ONLY a valid JSON object with exactly these keys:
+{
+  "grade": 0,
+  "confidence": "high",
+  "reason": "Brief evidence-based explanation."
+}
+
+Requirements:
+- grade must be integer 0, 1, or 2.
+- confidence must be high, medium, or low.
+- reason must be a non-empty string.
+- Do not return markdown or additional text.
+"""
 
 
 # ============================================================
 # QUESTIONS
 # ============================================================
 
-QUESTIONS = {
+QUESTION_MAP = {
     "Q01": "What are the characteristics of glioma?",
     "Q02": "What are the characteristics of meningioma?",
     "Q03": "What are the characteristics of pituitary tumor?",
@@ -57,194 +190,98 @@ QUESTIONS = {
 
 
 # ============================================================
-# JUDGE INSTRUCTIONS
+# UTILITIES
 # ============================================================
 
-SYSTEM_PROMPT = """
-You are a strict, impartial relevance evaluator for a medical
-information retrieval benchmark.
+def normalize_text(text):
+    """Normalize passage text for stable identity hashing."""
+    if pd.isna(text):
+        return ""
 
-Your task is to grade the usefulness of ONE passage for answering
-ONE specific question.
-
-GRADING RUBRIC:
-
-GRADE 0 — IRRELEVANT
-- Does not meaningfully help answer the question.
-- Discusses a different tumor or unrelated medical topic.
-- Contains only coincidental keyword overlap.
-- Discusses general medical information without meaningful
-  relevance to the question.
-
-GRADE 1 — RELATED BUT INSUFFICIENT
-- Discusses the same topic but provides only peripheral,
-  indirect, or incomplete information.
-- Mentions risk factors, demographics, prognosis, or treatment
-  without providing the characteristics being asked about.
-- Mentions a related concept but does not explain it sufficiently.
-- Provides background context rather than a substantive answer.
-
-GRADE 2 — DIRECTLY USEFUL
-- Contains concrete factual information that directly answers
-  at least one substantive part of the question.
-- Provides actual characteristics, explanations, symptoms,
-  diagnostic uses, or other information specifically requested.
-- The reader could use the passage as evidence when answering
-  the question without inventing missing information.
-
-CRITICAL DISTINCTIONS:
-
-1. Grade 2 is NOT awarded merely because a passage discusses
-   the same disease or contains matching keywords.
-
-2. For questions asking about tumor characteristics, information
-   about origin, behavior, location, grade, or defining features
-   can support Grade 2. Risk factors or demographics alone
-   generally support Grade 1 at most.
-
-3. For questions asking about symptoms, actual symptoms or
-   their effects support Grade 2. Merely discussing tumor types
-   or diagnosis does not.
-
-4. For questions asking what MRI is used for, actual diagnostic
-   applications support Grade 2. Merely explaining MRI technology
-   does not automatically qualify.
-
-5. A passage may receive Grade 2 even if it does not answer
-   the entire question, provided it directly answers a substantive
-   part of it.
-
-6. Do not reward retrieval rank, source filename, or keyword
-   frequency.
-
-7. Be conservative when evidence is ambiguous. Prefer Grade 1
-   over Grade 2 when direct usefulness is not established.
-
-8. Confidence describes certainty in the assigned grade,
-   not the quality of the passage.
-
-Return ONLY one valid JSON object.
-
-Required schema:
-{
-    "grade": 0,
-    "confidence": "high",
-    "reason": "Brief explanation citing the actual passage content."
-}
-
-Grade must be an integer: 0, 1, or 2.
-Confidence must be exactly: high, medium, or low.
-"""
+    text = str(text).lower()
+    text = re.sub(r"\s+", " ", text)
+    return text.strip()
 
 
-RETRY_SYSTEM_PROMPT = """
-Return exactly one valid JSON object and nothing else.
+def passage_text_hash(text):
+    normalized = normalize_text(text)
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
-Schema:
-{"grade": 0, "confidence": "high", "reason": "Brief explanation"}
-
-grade must be integer 0, 1, or 2.
-confidence must be high, medium, or low.
-reason must be a non-empty string.
-
-Do not use Markdown fences or additional commentary.
-"""
-
-
-# ============================================================
-# HELPERS
-# ============================================================
 
 def passage_identity(row):
-    """Create an identity that protects against passage ID collisions."""
-
-    text = str(row.get("passage_text", "") or "")
-
-    text_hash = hashlib.sha256(
-        text.strip().encode("utf-8")
-    ).hexdigest()
-
     return (
-        str(row["question_id"]),
-        str(row["passage_id"]),
-        str(row["source"]),
-        str(row["page"]),
-        text_hash,
+        str(row.get("question_id", "")),
+        str(row.get("passage_id", "")),
+        str(row.get("source", "")),
+        str(row.get("page", "")),
+        passage_text_hash(row.get("passage_text", "")),
     )
 
 
-def extract_json(response):
-    """Extract the first valid JSON object from an LLM response."""
+def safe_value(value):
+    if pd.isna(value):
+        return ""
+    return value
 
-    if not isinstance(response, str) or not response.strip():
-        raise ValueError("Empty LLM response.")
+
+def parse_json_response(response):
+    """
+    Extract and validate a JSON object from model response.
+
+    Allows JSON to be surrounded by accidental text, but validates
+    the required fields and their values.
+    """
+    if not response or not str(response).strip():
+        raise ValueError("Empty model response")
+
+    text = str(response).strip()
 
     decoder = json.JSONDecoder()
 
-    for index, character in enumerate(response):
+    parsed = None
 
+    for index, character in enumerate(text):
         if character != "{":
             continue
 
         try:
-            data, _ = decoder.raw_decode(response[index:])
-
-            if isinstance(data, dict):
-                return data
-
+            parsed, _ = decoder.raw_decode(text[index:])
+            break
         except json.JSONDecodeError:
             continue
 
-    raise ValueError("No valid JSON object found in response.")
+    if not isinstance(parsed, dict):
+        raise ValueError("No valid JSON object found")
 
+    grade = parsed.get("grade")
+    confidence = parsed.get("confidence")
+    reason = parsed.get("reason")
 
-def validate_prediction(response):
+    # Reject boolean values because bool is a subclass of int.
+    if isinstance(grade, bool) or not isinstance(grade, int):
+        raise ValueError("Grade must be an integer")
 
-    try:
-        data = extract_json(response)
+    if grade not in (0, 1, 2):
+        raise ValueError("Grade must be 0, 1, or 2")
 
-        grade = data.get("grade")
-        confidence = str(data.get("confidence", "")).lower()
-        reason = data.get("reason")
+    if confidence not in ("high", "medium", "low"):
+        raise ValueError("Invalid confidence")
 
-        if isinstance(grade, bool) or not isinstance(grade, int):
-            raise ValueError("Grade must be an integer.")
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError("Reason must be a non-empty string")
 
-        if grade not in (0, 1, 2):
-            raise ValueError("Grade must be 0, 1, or 2.")
-
-        if confidence not in ("high", "medium", "low"):
-            raise ValueError("Invalid confidence value.")
-
-        if not isinstance(reason, str) or not reason.strip():
-            raise ValueError("Missing explanation.")
-
-        return {
-            "predicted_grade": grade,
-            "llm_confidence": confidence,
-            "llm_reason": reason.strip(),
-            "prediction_status": "SUCCESS",
-        }
-
-    except Exception as error:
-
-        return {
-            "predicted_grade": None,
-            "llm_confidence": None,
-            "llm_reason": str(error),
-            "prediction_status": "PARSE_ERROR",
-        }
+    return {
+        "grade": grade,
+        "confidence": confidence,
+        "reason": reason.strip(),
+    }
 
 
 # ============================================================
-# LLM JUDGMENT
+# LLM JUDGE
 # ============================================================
 
-def judge_passage(question, passage):
-
-    if not isinstance(passage, str) or not passage.strip():
-        raise ValueError("Passage text is empty.")
-
+def build_judge_prompt(question, passage, attempt=1, previous_error=None):
     prompt = f"""
 QUESTION:
 {question}
@@ -252,381 +289,525 @@ QUESTION:
 PASSAGE:
 {passage}
 
-Apply the grading rubric strictly.
+Evaluate the passage using the strict relevance rubric.
 
-Before assigning Grade 2, verify that the passage contains
-concrete information directly answering a substantive part
-of the question.
-
-Return only the required JSON object.
+Return the required JSON only.
 """
 
-    response = generate_response(
-        user_prompt=prompt,
-        system_prompt=SYSTEM_PROMPT,
-        temperature=0,
-        max_tokens=300,
-    )
+    if attempt > 1:
+        prompt += f"""
 
-    prediction = validate_prediction(response)
+Your previous response failed validation.
 
-    # Retry once if the response is not valid JSON.
-    if prediction["prediction_status"] != "SUCCESS":
+Previous failure:
+{previous_error}
 
-        retry_prompt = f"""
-The previous response was not valid JSON.
-
-Evaluate the following passage again.
-
-QUESTION:
-{question}
-
-PASSAGE:
-{passage}
-
-Return exactly one valid JSON object.
+Please carefully follow the JSON output requirements.
+Return only a valid JSON object.
 """
 
-        response = generate_response(
-            user_prompt=retry_prompt,
-            system_prompt=RETRY_SYSTEM_PROMPT,
-            temperature=0,
-            max_tokens=300,
+    return prompt
+
+
+def judge_passage(question, passage, max_attempts=3):
+    """
+    Call the LLM judge with retries.
+
+    Retries cover:
+    - Groq empty responses
+    - API errors
+    - Invalid JSON
+    - Invalid grades
+    - Missing fields
+    """
+
+    last_error = None
+
+    for attempt in range(1, max_attempts + 1):
+
+        system_prompt = (
+            JUDGE_SYSTEM_PROMPT
+            if attempt == 1
+            else RETRY_SYSTEM_PROMPT
         )
 
-        prediction = validate_prediction(response)
+        user_prompt = build_judge_prompt(
+            question=question,
+            passage=passage,
+            attempt=attempt,
+            previous_error=last_error,
+        )
 
-    return prediction
+        try:
+            response = generate_response(
+                user_prompt=user_prompt,
+                system_prompt=system_prompt,
+                temperature=0,
+                max_tokens=300,
+            )
+
+            prediction = parse_json_response(response)
+
+            prediction["attempts"] = attempt
+            return prediction
+
+        except Exception as error:
+            last_error = f"{type(error).__name__}: {error}"
+
+            print(
+                f"    Attempt {attempt}/{max_attempts} failed: "
+                f"{last_error}"
+            )
+
+    raise RuntimeError(
+        f"Judge failed after {max_attempts} attempts. "
+        f"Last error: {last_error}"
+    )
 
 
 # ============================================================
-# CALIBRATION MODE
+# LOAD REVIEW DATA
 # ============================================================
 
-def run_calibration(df):
+def load_review_data():
+    if not REVIEW_FILE.exists():
+        raise FileNotFoundError(
+            f"Review file not found:\n{REVIEW_FILE}"
+        )
+
+    df = pd.read_csv(REVIEW_FILE)
+
+    required_columns = [
+        "question_id",
+        "passage_id",
+        "passage_text",
+        "verified_relevance_grade",
+    ]
+
+    missing = [
+        column
+        for column in required_columns
+        if column not in df.columns
+    ]
+
+    if missing:
+        raise ValueError(
+            f"Missing required columns: {missing}"
+        )
+
+    return df
+
+
+# ============================================================
+# CALIBRATION
+# ============================================================
+
+def run_calibration():
+
+    df = load_review_data()
 
     calibration = df[
         df["question_id"].isin(["Q01", "Q02", "Q03"])
         & df["verified_relevance_grade"].notna()
     ].copy()
 
-    if calibration.empty:
-        raise ValueError("No completed human annotations found.")
+    calibration = calibration.reset_index(drop=True)
+
+    print("=" * 78)
+    print("LLM JUDGE CALIBRATION — STRICT RUBRIC")
+    print("=" * 78)
+
+    print(f"Human-labeled passages: {len(calibration)}")
+    print()
 
     results = []
 
-    print("=" * 75)
-    print("LLM JUDGE CALIBRATION — STRICT RUBRIC")
-    print("=" * 75)
-
-    print(f"Human-labeled passages: {len(calibration)}")
-
-    for index, (_, row) in enumerate(
-        calibration.iterrows(), start=1
-    ):
+    for index, row in calibration.iterrows():
 
         question_id = row["question_id"]
+        passage_id = row["passage_id"]
 
-        print(
-            f"\n[{index}/{len(calibration)}] "
-            f"{question_id} | {row['passage_id']}"
+        question = QUESTION_MAP.get(
+            question_id,
+            str(row.get("question", "")),
         )
 
-        try:
-            prediction = judge_passage(
-                QUESTIONS[question_id],
-                row["passage_text"],
-            )
+        passage = str(row["passage_text"])
 
-        except Exception as error:
-            prediction = {
-                "predicted_grade": None,
-                "llm_confidence": None,
-                "llm_reason": str(error),
-                "prediction_status": "API_ERROR",
-            }
+        human_grade = int(
+            row["verified_relevance_grade"]
+        )
+
+        print(
+            f"[{index + 1}/{len(calibration)}] "
+            f"{question_id} | {passage_id}"
+        )
 
         result = {
             "question_id": question_id,
-            "passage_id": row["passage_id"],
-            "source": row["source"],
-            "page": row["page"],
-            "human_grade": int(row["verified_relevance_grade"]),
-            **prediction,
+            "passage_id": passage_id,
+            "source": safe_value(row.get("source", "")),
+            "page": safe_value(row.get("page", "")),
+            "human_grade": human_grade,
+            "predicted_grade": None,
+            "llm_confidence": None,
+            "llm_reason": None,
+            "attempts": None,
+            "prediction_status": "FAILED",
+            "error": None,
         }
 
-        if prediction["prediction_status"] == "SUCCESS":
-
-            result["exact_match"] = (
-                result["human_grade"]
-                == result["predicted_grade"]
+        try:
+            prediction = judge_passage(
+                question=question,
+                passage=passage,
             )
 
-            result["absolute_grade_difference"] = abs(
-                result["human_grade"]
-                - result["predicted_grade"]
-            )
+            result.update({
+                "predicted_grade": prediction["grade"],
+                "llm_confidence": prediction["confidence"],
+                "llm_reason": prediction["reason"],
+                "attempts": prediction["attempts"],
+                "prediction_status": "SUCCESS",
+                "error": None,
+            })
 
             print(
-                f"Human: {result['human_grade']} | "
-                f"LLM: {result['predicted_grade']} | "
-                f"Confidence: {result['llm_confidence']}"
+                f"Human: {human_grade} | "
+                f"LLM: {prediction['grade']} | "
+                f"Confidence: {prediction['confidence']} | "
+                f"Attempts: {prediction['attempts']}"
             )
 
-        else:
-            result["exact_match"] = None
-            result["absolute_grade_difference"] = None
+        except Exception as error:
 
-            print("Prediction failed:", prediction["llm_reason"])
+            result["error"] = str(error)
+
+            print(f"Prediction failed: {error}")
 
         results.append(result)
 
+        # Save after every passage so progress is preserved.
         pd.DataFrame(results).to_csv(
-            CALIBRATION_CSV,
+            CALIBRATION_OUTPUT,
             index=False,
-            encoding="utf-8",
         )
 
-        time.sleep(1)
+        print()
 
-    output = pd.DataFrame(results)
+    results_df = pd.DataFrame(results)
 
-    successful = output[
-        output["prediction_status"].eq("SUCCESS")
+    successful = results_df[
+        results_df["prediction_status"] == "SUCCESS"
+    ].copy()
+
+    failed = results_df[
+        results_df["prediction_status"] != "SUCCESS"
+    ].copy()
+
+    print("=" * 78)
+    print("CALIBRATION RESULTS")
+    print("=" * 78)
+
+    print(f"Total passages: {len(results_df)}")
+    print(f"Successful predictions: {len(successful)}")
+    print(f"Failed predictions: {len(failed)}")
+
+    if len(successful) == 0:
+        print("\nNo successful predictions. Cannot calculate metrics.")
+        print(f"\nSaved to:\n{CALIBRATION_OUTPUT}")
+        return
+
+    exact_agreement = (
+        successful["human_grade"]
+        == successful["predicted_grade"]
+    ).mean()
+
+    within_one = (
+        (
+            successful["human_grade"]
+            - successful["predicted_grade"]
+        ).abs()
+        <= 1
+    ).mean()
+
+    print(
+        f"Exact agreement: {exact_agreement:.2%}"
+    )
+
+    print(
+        f"Within-one-grade agreement: {within_one:.2%}"
+    )
+
+    print("\nConfusion matrix:")
+
+    confusion = pd.crosstab(
+        successful["human_grade"],
+        successful["predicted_grade"],
+        rownames=["Human"],
+        colnames=["LLM"],
+    )
+
+    confusion = confusion.reindex(
+        index=[0, 1, 2],
+        columns=[0, 1, 2],
+        fill_value=0,
+    )
+
+    print(confusion)
+
+    print("\nAgreement by human grade:")
+
+    for grade in (0, 1, 2):
+
+        subset = successful[
+            successful["human_grade"] == grade
+        ]
+
+        if len(subset) == 0:
+            print(f"Grade {grade}: no successful examples")
+            continue
+
+        agreement = (
+            subset["human_grade"]
+            == subset["predicted_grade"]
+        ).mean()
+
+        print(
+            f"Grade {grade}: {agreement:.2%} "
+            f"({len(subset)} passages)"
+        )
+
+    print("\nDisagreements:")
+
+    disagreements = successful[
+        successful["human_grade"]
+        != successful["predicted_grade"]
     ]
 
-    print("\n" + "=" * 75)
-    print("CALIBRATION RESULTS")
-    print("=" * 75)
-
-    print(f"Total passages: {len(output)}")
-    print(f"Successful predictions: {len(successful)}")
-    print(f"Failed predictions: {len(output) - len(successful)}")
-
-    if not successful.empty:
-
-        print(
-            "Exact agreement:",
-            f"{successful['exact_match'].mean():.2%}",
-        )
+    if disagreements.empty:
+        print("None")
+    else:
+        columns = [
+            "question_id",
+            "passage_id",
+            "human_grade",
+            "predicted_grade",
+            "llm_confidence",
+            "llm_reason",
+        ]
 
         print(
-            "Within-one-grade agreement:",
-            f"{(successful['absolute_grade_difference'] <= 1).mean():.2%}",
+            disagreements[columns].to_string(index=False)
         )
 
-        print("\nConfusion matrix:")
-
+    if len(failed) > 0:
+        print("\nFailed predictions:")
         print(
-            pd.crosstab(
-                successful["human_grade"],
-                successful["predicted_grade"],
-                rownames=["Human"],
-                colnames=["LLM"],
-            ).reindex(
-                index=[0, 1, 2],
-                columns=[0, 1, 2],
-                fill_value=0,
-            )
+            failed[
+                ["question_id", "passage_id", "error"]
+            ].to_string(index=False)
         )
 
-        print("\nAgreement by human grade:")
-
-        for grade in [0, 1, 2]:
-
-            subset = successful[
-                successful["human_grade"] == grade
-            ]
-
-            if not subset.empty:
-
-                agreement = (
-                    subset["human_grade"]
-                    == subset["predicted_grade"]
-                ).mean()
-
-                print(
-                    f"Grade {grade}: "
-                    f"{agreement:.2%} "
-                    f"({len(subset)} passages)"
-                )
-
-    print(f"\nSaved to:\n{CALIBRATION_CSV}")
+    print(f"\nSaved to:\n{CALIBRATION_OUTPUT}")
 
 
 # ============================================================
-# PENDING ANNOTATION MODE
+# PENDING ANNOTATION
 # ============================================================
 
-def run_pending(df):
+def run_pending_annotation():
+
+    df = load_review_data()
 
     pending = df[
         df["question_id"].isin(["Q04", "Q05"])
         & df["verified_relevance_grade"].isna()
     ].copy()
 
-    if pending.empty:
-        print("No pending Q04/Q05 passages found.")
-        return
+    pending = pending.reset_index(drop=True)
 
-    # Load existing predictions for safe resume.
-    if PREDICTIONS_CSV.exists():
+    print("=" * 78)
+    print("LLM-ASSISTED PROVISIONAL ANNOTATION")
+    print("=" * 78)
 
-        existing = pd.read_csv(PREDICTIONS_CSV)
-
-        completed = set()
-
-        for _, row in existing.iterrows():
-
-            if row.get("prediction_status") == "SUCCESS":
-                completed.add(passage_identity(row))
-
-        pending = pending[
-            ~pending.apply(
-                lambda row: passage_identity(row) in completed,
-                axis=1,
-            )
-        ]
-
-        results = existing.to_dict("records")
-
-    else:
-        results = []
+    print(f"Pending passages: {len(pending)}")
 
     if pending.empty:
-        print("All pending passages already have predictions.")
+        print("No pending passages to predict.")
         return
 
-    print("=" * 75)
-    print("LLM-ASSISTED PENDING ANNOTATION")
-    print("=" * 75)
+    # Resume successful predictions using passage identity.
+    if PREDICTIONS_OUTPUT.exists():
 
-    print(f"New passages to classify: {len(pending)}")
-
-    for index, (_, row) in enumerate(
-        pending.iterrows(), start=1
-    ):
-
-        question_id = row["question_id"]
-
-        print(
-            f"\n[{index}/{len(pending)}] "
-            f"{question_id} | {row['passage_id']}"
+        previous = pd.read_csv(
+            PREDICTIONS_OUTPUT
         )
 
-        try:
-            prediction = judge_passage(
-                QUESTIONS[question_id],
-                row["passage_text"],
-            )
+        successful_previous = previous[
+            previous["prediction_status"] == "SUCCESS"
+        ]
 
-        except Exception as error:
-            prediction = {
-                "predicted_grade": None,
-                "llm_confidence": None,
-                "llm_reason": str(error),
-                "prediction_status": "API_ERROR",
-            }
+        completed_identities = {
+            (
+                str(row["question_id"]),
+                str(row["passage_id"]),
+                str(row["source"]),
+                str(row["page"]),
+                str(row["passage_text_hash"]),
+            )
+            for _, row in successful_previous.iterrows()
+        }
+
+        print(
+            f"Previously successful predictions: "
+            f"{len(completed_identities)}"
+        )
+
+    else:
+
+        previous = pd.DataFrame()
+        completed_identities = set()
+
+    new_results = []
+
+    for index, row in pending.iterrows():
+
+        identity = passage_identity(row)
+
+        if identity in completed_identities:
+            print(
+                f"[SKIP] {row['question_id']} | "
+                f"{row['passage_id']} | Already predicted"
+            )
+            continue
+
+        question_id = row["question_id"]
+        passage_id = row["passage_id"]
+
+        question = QUESTION_MAP[question_id]
+        passage = str(row["passage_text"])
+
+        print(
+            f"\n[{index + 1}/{len(pending)}] "
+            f"{question_id} | {passage_id}"
+        )
 
         result = {
             "question_id": question_id,
-            "passage_id": row["passage_id"],
-            "source": row["source"],
-            "page": row["page"],
-            "best_rank": row["best_rank"],
-            "passage_text": row["passage_text"],
-            "passage_text_hash": passage_identity(row)[-1],
-            **prediction,
-            "annotation_source": "LLM_PROVISIONAL",
-            "human_review_status": "NOT_REVIEWED",
+            "question": question,
+            "passage_id": passage_id,
+            "source": safe_value(row.get("source", "")),
+            "page": safe_value(row.get("page", "")),
+            "passage_text": passage,
+            "passage_text_hash": passage_text_hash(passage),
+            "predicted_grade": None,
+            "llm_confidence": None,
+            "llm_reason": None,
+            "attempts": None,
+            "prediction_status": "FAILED",
+            "human_review_status": "PENDING",
+            "human_review_grade": None,
+            "human_review_notes": None,
+            "error": None,
         }
 
-        results.append(result)
+        try:
 
-        if prediction["prediction_status"] == "SUCCESS":
-
-            print(
-                f"Predicted grade: {prediction['predicted_grade']} | "
-                f"Confidence: {prediction['llm_confidence']}"
+            prediction = judge_passage(
+                question=question,
+                passage=passage,
             )
 
-        else:
-            print("Prediction failed:", prediction["llm_reason"])
+            result.update({
+                "predicted_grade": prediction["grade"],
+                "llm_confidence": prediction["confidence"],
+                "llm_reason": prediction["reason"],
+                "attempts": prediction["attempts"],
+                "prediction_status": "SUCCESS",
+                "error": None,
+            })
 
-        pd.DataFrame(results).to_csv(
-            PREDICTIONS_CSV,
-            index=False,
-            encoding="utf-8",
+            print(
+                f"LLM provisional grade: {prediction['grade']} | "
+                f"Confidence: {prediction['confidence']} | "
+                f"Attempts: {prediction['attempts']}"
+            )
+
+            print(
+                f"Reason: {prediction['reason']}"
+            )
+
+        except Exception as error:
+
+            result["error"] = str(error)
+
+            print(f"Prediction failed: {error}")
+
+        new_results.append(result)
+
+        # Incremental save to prevent losing completed work.
+        combined = pd.concat(
+            [
+                previous,
+                pd.DataFrame(new_results),
+            ],
+            ignore_index=True,
         )
 
-        time.sleep(1)
+        combined.to_csv(
+            PREDICTIONS_OUTPUT,
+            index=False,
+        )
 
-    output = pd.DataFrame(results)
+    print("\n" + "=" * 78)
+    print("PENDING ANNOTATION COMPLETE")
+    print("=" * 78)
 
-    print("\n" + "=" * 75)
-    print("PROVISIONAL ANNOTATION COMPLETED")
-    print("=" * 75)
+    print(f"New predictions attempted: {len(new_results)}")
 
-    print(f"Total predictions saved: {len(output)}")
-
-    print(
-        "Successful:",
-        output["prediction_status"].eq("SUCCESS").sum(),
+    successes = sum(
+        result["prediction_status"] == "SUCCESS"
+        for result in new_results
     )
 
+    failures = len(new_results) - successes
+
+    print(f"Successful: {successes}")
+    print(f"Failed: {failures}")
+
     print(
-        "Failed:",
-        output["prediction_status"].ne("SUCCESS").sum(),
+        "\nIMPORTANT: These predictions are provisional "
+        "and are NOT human ground truth."
     )
 
-    print(f"\nSaved to:\n{PREDICTIONS_CSV}")
+    print(f"\nSaved to:\n{PREDICTIONS_OUTPUT}")
 
 
 # ============================================================
-# MAIN
+# CLI
 # ============================================================
 
 def main():
 
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description="LLM-assisted relevance annotation"
+    )
 
     parser.add_argument(
         "--mode",
         choices=["calibrate", "pending"],
         required=True,
+        help="calibrate against human labels or predict pending labels",
     )
 
     args = parser.parse_args()
 
-    if not INPUT_CSV.exists():
-        raise FileNotFoundError(INPUT_CSV)
-
-    df = pd.read_csv(INPUT_CSV)
-
-    required_columns = {
-        "question_id",
-        "passage_id",
-        "passage_text",
-        "verified_relevance_grade",
-        "source",
-        "page",
-        "best_rank",
-    }
-
-    missing = required_columns - set(df.columns)
-
-    if missing:
-        raise ValueError(
-            f"Missing required columns: {sorted(missing)}"
-        )
-
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
     if args.mode == "calibrate":
-        run_calibration(df)
+        run_calibration()
 
     elif args.mode == "pending":
-        run_pending(df)
+        run_pending_annotation()
 
 
 if __name__ == "__main__":
