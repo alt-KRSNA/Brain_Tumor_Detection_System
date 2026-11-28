@@ -43,109 +43,187 @@ PREDICTIONS_OUTPUT = (
 
 
 # ============================================================
-# STRICT RELEVANCE RUBRIC
+# RELEVANCE RUBRIC — VERSION 3
 # ============================================================
 
 JUDGE_SYSTEM_PROMPT = """
 You are a strict evaluator of passage relevance for a retrieval
 evaluation dataset.
 
-Your task is to judge how useful ONE passage is for answering
-ONE specific question.
+Evaluate how useful ONE passage is for answering ONE question.
 
-You must evaluate the actual passage content, not:
-- The passage's retrieval rank
-- The retrieval score
-- The filename alone
-- Whether the passage was retrieved by a particular strategy
-- Assumptions based on surrounding documents
+Judge only the passage content and the question.
 
-RELEVANCE GRADES:
+Do NOT use:
+- Retrieval rank
+- Retrieval score
+- Filename alone
+- Retrieval strategy
+- Assumptions about other passages or documents
 
-Grade 0 — IRRELEVANT
+============================================================
+RELEVANCE GRADES
+============================================================
+
+GRADE 0 — IRRELEVANT
+
 The passage does not meaningfully help answer the question.
-Examples:
-- Discusses a different tumor or disease.
-- Contains unrelated webpage metadata, news headlines,
-  navigation, referrals, or administrative content.
-- Mentions the topic without useful information relevant
-  to the specific question.
 
-Grade 1 — RELATED BUT INSUFFICIENT
-The passage contains information related to the question,
-but its usefulness is limited or incomplete.
 Examples:
-- Risk factors alone when asked about characteristics.
+- Discusses an unrelated disease or tumor.
+- Contains unrelated navigation, webpage metadata,
+  administrative information, or referral details.
+- Mentions a topic without providing useful information
+  relevant to the question.
+
+GRADE 1 — RELATED BUT INSUFFICIENT
+
+The passage is related to the question but provides limited,
+indirect, peripheral, or insufficient evidence.
+
+Examples:
+- Risk factors alone when asked about tumor characteristics.
 - Demographics, prevalence, or survival statistics alone
   when asked about clinical characteristics.
-- Only a narrow or peripheral aspect of the requested topic.
-- A fragment that lacks sufficient context to provide a
-  meaningful answer.
-- General background that does not substantially answer
-  the question.
+- Diagnostic procedures without explaining characteristics
+  when asked about tumor characteristics.
+- A narrow or minor detail without enough context.
+- Background information that only weakly supports an answer.
 
-Grade 2 — DIRECTLY USEFUL
-The passage contains meaningful, sufficiently informative
-evidence directly answering a substantive aspect of the
-question.
+GRADE 2 — DIRECTLY USEFUL
 
-The passage does NOT need to answer the entire question.
-However, one minor or peripheral fact alone is NOT enough.
+The passage provides meaningful, informative evidence that
+directly answers a substantive aspect of the question.
 
-QUESTION-SPECIFIC GUIDANCE:
+A passage does NOT need to answer the entire question to
+receive Grade 2.
 
-For questions asking about tumor characteristics:
-- Defining characteristics such as origin, location, grade,
-  behavior, growth, and meaningful defining features can
-  support Grade 2 when sufficiently informative.
-- Risk factors, demographics, prognosis, or statistics alone
-  generally support Grade 1 at most.
-- A narrow detail about one subtype may be Grade 1 if it
-  does not provide meaningful coverage of the broader question.
+One meaningful, sufficiently informative aspect can qualify.
 
-For questions asking about symptoms:
-- Actual symptoms and their effects can support Grade 2.
-- Tumor types, risk factors, or diagnostic information alone
-  do not answer a symptom question.
+============================================================
+IMPORTANT: TUMOR CHARACTERISTICS
+============================================================
 
-For questions asking about MRI uses:
-- Actual diagnostic applications can support Grade 2.
-- Explaining MRI technology alone without describing its
-  uses is generally Grade 1 or Grade 0 depending on context.
+Tumor characteristics can include:
 
-PARTIAL-ANSWER RULE:
+- Origin
+- Anatomical location
+- Tumor type
+- Grade
+- Size
+- Appearance
+- Growth behavior
+- Invasion or spread
+- Hormone activity
+- Symptoms
+- Clinical effects
+- Functional consequences
+
+Do not restrict tumor characteristics only to origin,
+location, grade, or behavior.
+
+A passage describing meaningful symptoms or clinical effects
+of a specific tumor can directly answer a question asking
+about that tumor's characteristics.
+
+A passage describing several meaningful characteristics
+such as tumor type, size, hormone activity, visual effects,
+or spread can qualify as Grade 2.
+
+A passage containing a meaningful symptom description may
+qualify as Grade 2 even if it does not describe tumor origin
+or grade.
+
+============================================================
+PARTIAL-ANSWER RULE
+============================================================
 
 Do not assign Grade 2 merely because a passage contains
-one fact related to the question.
+one minor fact related to the question.
 
-Grade 2 requires meaningful, sufficiently informative
-evidence that directly answers a substantive aspect of the
-question.
+However, do not downgrade meaningful evidence simply because
+the passage covers only one aspect of a broad question.
 
-Assign Grade 1 when:
-- The passage discusses only a narrow aspect of the topic.
-- It contains symptoms, risk factors, demographics, imaging
-  details, or other information without adequately addressing
-  the broader question.
-- It provides a small fragment of an answer but lacks
-  sufficient context.
+Use this distinction:
 
-Important:
-A passage does not need to answer the entire question to
-receive Grade 2. A focused passage containing meaningful
-and informative evidence may still receive Grade 2.
+Grade 1:
+- Narrow, peripheral, or weakly informative fact.
+- Risk factors alone.
+- Demographic statistics alone.
+- Survival statistics alone.
+- Disease-specific diagnostic procedures that provide
+  background but do not directly answer the question.
+- A fragment with insufficient context.
 
-When uncertain between grades, be conservative and choose
-the lower grade.
+Grade 2:
+- Meaningful information directly answering one substantive
+  aspect of the question.
+- Informative clinical symptoms or effects.
+- Useful characteristics of the disease or tumor.
+- Focused evidence that meaningfully contributes to answering
+  the question even if other aspects are missing.
 
-CONFIDENCE:
-- high: clear decision with strong evidence
-- medium: some ambiguity
-- low: substantial ambiguity
+============================================================
+QUESTION-SPECIFIC GUIDANCE
+============================================================
 
-OUTPUT FORMAT:
+CHARACTERISTICS QUESTIONS:
+
+Meaningful information about tumor type, size, origin,
+location, appearance, grade, behavior, spread, hormone
+activity, symptoms, or clinical effects can support Grade 2.
+
+Risk factors, demographics, prevalence, survival statistics,
+or diagnostic procedures alone generally support Grade 1
+at most, unless the question explicitly asks about them.
+
+A passage about a specific subtype may receive Grade 2 if
+it provides meaningful and informative characteristics
+directly relevant to the question.
+
+SYMPTOMS QUESTIONS:
+
+Actual symptoms and their effects can support Grade 2.
+
+Tumor classification, risk factors, or diagnostic procedures
+alone do not answer a symptoms question.
+
+MRI USE QUESTIONS:
+
+Actual diagnostic applications of MRI can support Grade 2.
+
+Explaining MRI technology alone without describing its
+diagnostic uses is generally Grade 1 or Grade 0 depending
+on relevance.
+
+DIAGNOSTIC QUESTIONS:
+
+Disease-specific diagnostic tests and procedures can support
+Grade 2 when they directly answer a question about diagnosis.
+
+If the question asks about characteristics instead, diagnostic
+procedures alone generally receive Grade 1 when relevant
+and Grade 0 when unrelated.
+
+============================================================
+CONFIDENCE
+============================================================
+
+high:
+Clear decision supported by strong evidence.
+
+medium:
+Some ambiguity between grades.
+
+low:
+Substantial ambiguity or insufficient context.
+
+============================================================
+OUTPUT FORMAT
+============================================================
 
 Return ONLY a valid JSON object. No markdown fences.
+
 Use exactly these keys:
 
 {
@@ -154,7 +232,16 @@ Use exactly these keys:
   "reason": "Brief explanation grounded in the passage."
 }
 
-The grade must be an integer: 0, 1, or 2.
+Requirements:
+- grade must be an integer: 0, 1, or 2.
+- confidence must be high, medium, or low.
+- reason must be a non-empty string.
+- Do not add other keys.
+- Do not output text outside the JSON object.
+
+When uncertain between grades, carefully consider whether the
+passage provides meaningful evidence or only peripheral facts.
+Do not automatically choose Grade 1 for a useful partial answer.
 """
 
 
@@ -162,6 +249,7 @@ RETRY_SYSTEM_PROMPT = """
 You are a relevance evaluator.
 
 Return ONLY a valid JSON object with exactly these keys:
+
 {
   "grade": 0,
   "confidence": "high",
@@ -169,10 +257,13 @@ Return ONLY a valid JSON object with exactly these keys:
 }
 
 Requirements:
-- grade must be integer 0, 1, or 2.
+- grade must be an integer: 0, 1, or 2.
 - confidence must be high, medium, or low.
 - reason must be a non-empty string.
-- Do not return markdown or additional text.
+- No markdown fences.
+- No additional text.
+- Judge only the provided question and passage.
+- Do not use retrieval rank or retrieval score.
 """
 
 
@@ -194,18 +285,23 @@ QUESTION_MAP = {
 # ============================================================
 
 def normalize_text(text):
-    """Normalize passage text for stable identity hashing."""
+    """Normalize text for stable passage identity hashing."""
+
     if pd.isna(text):
         return ""
 
     text = str(text).lower()
     text = re.sub(r"\s+", " ", text)
+
     return text.strip()
 
 
 def passage_text_hash(text):
     normalized = normalize_text(text)
-    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+    return hashlib.sha256(
+        normalized.encode("utf-8")
+    ).hexdigest()
 
 
 def passage_identity(row):
@@ -221,32 +317,32 @@ def passage_identity(row):
 def safe_value(value):
     if pd.isna(value):
         return ""
+
     return value
 
 
 def parse_json_response(response):
     """
-    Extract and validate a JSON object from model response.
-
-    Allows JSON to be surrounded by accidental text, but validates
-    the required fields and their values.
+    Extract a JSON object from the response and validate it.
     """
+
     if not response or not str(response).strip():
         raise ValueError("Empty model response")
 
     text = str(response).strip()
 
     decoder = json.JSONDecoder()
-
     parsed = None
 
     for index, character in enumerate(text):
+
         if character != "{":
             continue
 
         try:
             parsed, _ = decoder.raw_decode(text[index:])
             break
+
         except json.JSONDecodeError:
             continue
 
@@ -257,7 +353,6 @@ def parse_json_response(response):
     confidence = parsed.get("confidence")
     reason = parsed.get("reason")
 
-    # Reject boolean values because bool is a subclass of int.
     if isinstance(grade, bool) or not isinstance(grade, int):
         raise ValueError("Grade must be an integer")
 
@@ -278,10 +373,16 @@ def parse_json_response(response):
 
 
 # ============================================================
-# LLM JUDGE
+# JUDGE PROMPT
 # ============================================================
 
-def build_judge_prompt(question, passage, attempt=1, previous_error=None):
+def build_judge_prompt(
+    question,
+    passage,
+    attempt=1,
+    previous_error=None,
+):
+
     prompt = f"""
 QUESTION:
 {question}
@@ -289,12 +390,13 @@ QUESTION:
 PASSAGE:
 {passage}
 
-Evaluate the passage using the strict relevance rubric.
+Evaluate the passage using the relevance rubric.
 
-Return the required JSON only.
+Return only the required JSON object.
 """
 
     if attempt > 1:
+
         prompt += f"""
 
 Your previous response failed validation.
@@ -309,17 +411,15 @@ Return only a valid JSON object.
     return prompt
 
 
-def judge_passage(question, passage, max_attempts=3):
-    """
-    Call the LLM judge with retries.
+# ============================================================
+# LLM JUDGE WITH RETRIES
+# ============================================================
 
-    Retries cover:
-    - Groq empty responses
-    - API errors
-    - Invalid JSON
-    - Invalid grades
-    - Missing fields
-    """
+def judge_passage(
+    question,
+    passage,
+    max_attempts=3,
+):
 
     last_error = None
 
@@ -339,6 +439,7 @@ def judge_passage(question, passage, max_attempts=3):
         )
 
         try:
+
             response = generate_response(
                 user_prompt=user_prompt,
                 system_prompt=system_prompt,
@@ -349,10 +450,14 @@ def judge_passage(question, passage, max_attempts=3):
             prediction = parse_json_response(response)
 
             prediction["attempts"] = attempt
+
             return prediction
 
         except Exception as error:
-            last_error = f"{type(error).__name__}: {error}"
+
+            last_error = (
+                f"{type(error).__name__}: {error}"
+            )
 
             print(
                 f"    Attempt {attempt}/{max_attempts} failed: "
@@ -370,7 +475,9 @@ def judge_passage(question, passage, max_attempts=3):
 # ============================================================
 
 def load_review_data():
+
     if not REVIEW_FILE.exists():
+
         raise FileNotFoundError(
             f"Review file not found:\n{REVIEW_FILE}"
         )
@@ -391,6 +498,7 @@ def load_review_data():
     ]
 
     if missing:
+
         raise ValueError(
             f"Missing required columns: {missing}"
         )
@@ -414,10 +522,13 @@ def run_calibration():
     calibration = calibration.reset_index(drop=True)
 
     print("=" * 78)
-    print("LLM JUDGE CALIBRATION — STRICT RUBRIC")
+    print("LLM JUDGE CALIBRATION — RUBRIC V3")
     print("=" * 78)
 
-    print(f"Human-labeled passages: {len(calibration)}")
+    print(
+        f"Human-labeled passages: {len(calibration)}"
+    )
+
     print()
 
     results = []
@@ -458,6 +569,7 @@ def run_calibration():
         }
 
         try:
+
             prediction = judge_passage(
                 question=question,
                 passage=passage,
@@ -483,11 +595,13 @@ def run_calibration():
 
             result["error"] = str(error)
 
-            print(f"Prediction failed: {error}")
+            print(
+                f"Prediction failed: {error}"
+            )
 
         results.append(result)
 
-        # Save after every passage so progress is preserved.
+        # Incremental saving after every passage.
         pd.DataFrame(results).to_csv(
             CALIBRATION_OUTPUT,
             index=False,
@@ -513,9 +627,15 @@ def run_calibration():
     print(f"Successful predictions: {len(successful)}")
     print(f"Failed predictions: {len(failed)}")
 
-    if len(successful) == 0:
-        print("\nNo successful predictions. Cannot calculate metrics.")
+    if successful.empty:
+
+        print(
+            "\nNo successful predictions. "
+            "Cannot calculate metrics."
+        )
+
         print(f"\nSaved to:\n{CALIBRATION_OUTPUT}")
+
         return
 
     exact_agreement = (
@@ -564,8 +684,12 @@ def run_calibration():
             successful["human_grade"] == grade
         ]
 
-        if len(subset) == 0:
-            print(f"Grade {grade}: no successful examples")
+        if subset.empty:
+
+            print(
+                f"Grade {grade}: no successful examples"
+            )
+
             continue
 
         agreement = (
@@ -586,8 +710,11 @@ def run_calibration():
     ]
 
     if disagreements.empty:
+
         print("None")
+
     else:
+
         columns = [
             "question_id",
             "passage_id",
@@ -601,8 +728,10 @@ def run_calibration():
             disagreements[columns].to_string(index=False)
         )
 
-    if len(failed) > 0:
+    if not failed.empty:
+
         print("\nFailed predictions:")
+
         print(
             failed[
                 ["question_id", "passage_id", "error"]
@@ -613,7 +742,7 @@ def run_calibration():
 
 
 # ============================================================
-# PENDING ANNOTATION
+# PROVISIONAL PENDING ANNOTATION
 # ============================================================
 
 def run_pending_annotation():
@@ -631,13 +760,17 @@ def run_pending_annotation():
     print("LLM-ASSISTED PROVISIONAL ANNOTATION")
     print("=" * 78)
 
-    print(f"Pending passages: {len(pending)}")
+    print(
+        f"Pending passages: {len(pending)}"
+    )
 
     if pending.empty:
+
         print("No pending passages to predict.")
+
         return
 
-    # Resume successful predictions using passage identity.
+    # Resume previously successful predictions.
     if PREDICTIONS_OUTPUT.exists():
 
         previous = pd.read_csv(
@@ -660,7 +793,7 @@ def run_pending_annotation():
         }
 
         print(
-            f"Previously successful predictions: "
+            "Previously successful predictions: "
             f"{len(completed_identities)}"
         )
 
@@ -676,10 +809,12 @@ def run_pending_annotation():
         identity = passage_identity(row)
 
         if identity in completed_identities:
+
             print(
                 f"[SKIP] {row['question_id']} | "
                 f"{row['passage_id']} | Already predicted"
             )
+
             continue
 
         question_id = row["question_id"]
@@ -729,7 +864,8 @@ def run_pending_annotation():
             })
 
             print(
-                f"LLM provisional grade: {prediction['grade']} | "
+                f"LLM provisional grade: "
+                f"{prediction['grade']} | "
                 f"Confidence: {prediction['confidence']} | "
                 f"Attempts: {prediction['attempts']}"
             )
@@ -742,11 +878,13 @@ def run_pending_annotation():
 
             result["error"] = str(error)
 
-            print(f"Prediction failed: {error}")
+            print(
+                f"Prediction failed: {error}"
+            )
 
         new_results.append(result)
 
-        # Incremental save to prevent losing completed work.
+        # Save progress after each passage.
         combined = pd.concat(
             [
                 previous,
@@ -764,7 +902,9 @@ def run_pending_annotation():
     print("PENDING ANNOTATION COMPLETE")
     print("=" * 78)
 
-    print(f"New predictions attempted: {len(new_results)}")
+    print(
+        f"New predictions attempted: {len(new_results)}"
+    )
 
     successes = sum(
         result["prediction_status"] == "SUCCESS"
@@ -777,7 +917,7 @@ def run_pending_annotation():
     print(f"Failed: {failures}")
 
     print(
-        "\nIMPORTANT: These predictions are provisional "
+        "\nIMPORTANT: Predictions are provisional "
         "and are NOT human ground truth."
     )
 
@@ -804,9 +944,11 @@ def main():
     args = parser.parse_args()
 
     if args.mode == "calibrate":
+
         run_calibration()
 
     elif args.mode == "pending":
+
         run_pending_annotation()
 
 
