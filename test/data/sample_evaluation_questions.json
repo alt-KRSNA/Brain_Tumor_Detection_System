@@ -1,0 +1,20 @@
+[
+  {
+    "question_id": "DEMO01",
+    "category": "tumor_characteristics",
+    "question": "What information describes the characteristics of a brain tumor?",
+    "expected_topic": "tumor characteristics"
+  },
+  {
+    "question_id": "DEMO02",
+    "category": "imaging",
+    "question": "What role does MRI play in brain tumor evaluation?",
+    "expected_topic": "brain MRI"
+  },
+  {
+    "question_id": "DEMO03",
+    "category": "symptoms",
+    "question": "What symptoms may be associated with brain tumors?",
+    "expected_topic": "brain tumor symptoms"
+  }
+]
