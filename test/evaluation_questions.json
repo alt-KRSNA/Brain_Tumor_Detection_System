@@ -1,0 +1,367 @@
+﻿{
+    "dataset_name":  "Brain Tumor RAG Retrieval Evaluation Questions",
+    "version":  "1.0",
+    "purpose":  "Draft evaluation question set. Verify answerability against the project knowledge base before annotation.",
+    "questions":  [
+                      {
+                          "question_id":  "Q01",
+                          "category":  "tumor_characteristics",
+                          "topic":  "glioma",
+                          "split":  "development",
+                          "origin":  "existing",
+                          "question":  "What are the characteristics of glioma?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q02",
+                          "category":  "tumor_characteristics",
+                          "topic":  "meningioma",
+                          "split":  "development",
+                          "origin":  "existing",
+                          "question":  "What are the characteristics of meningioma?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q03",
+                          "category":  "tumor_characteristics",
+                          "topic":  "pituitary",
+                          "split":  "development",
+                          "origin":  "existing",
+                          "question":  "What are the characteristics of pituitary tumor?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q04",
+                          "category":  "imaging",
+                          "topic":  "general",
+                          "split":  "development",
+                          "origin":  "existing",
+                          "question":  "What is a brain MRI used for?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q05",
+                          "category":  "symptoms",
+                          "topic":  "general",
+                          "split":  "development",
+                          "origin":  "existing",
+                          "question":  "What are common symptoms of brain tumors?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q06",
+                          "category":  "definition_origin",
+                          "topic":  "glioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What is glioma and where does it originate?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q07",
+                          "category":  "growth_behavior",
+                          "topic":  "glioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "How do gliomas grow and spread?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q08",
+                          "category":  "symptoms",
+                          "topic":  "glioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What symptoms may occur with glioma?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q09",
+                          "category":  "classification_grade",
+                          "topic":  "glioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "How are gliomas classified by grade?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q10",
+                          "category":  "definition_subtype",
+                          "topic":  "glioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What is oligodendroglioma?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q11",
+                          "category":  "tumor_characteristics",
+                          "topic":  "glioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What are typical features of astrocytoma?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q12",
+                          "category":  "diagnosis",
+                          "topic":  "glioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "How is glioma evaluated or diagnosed?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q13",
+                          "category":  "definition_origin",
+                          "topic":  "meningioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What is meningioma and where does it arise?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q14",
+                          "category":  "growth_behavior",
+                          "topic":  "meningioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "Are meningiomas usually slow-growing?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q15",
+                          "category":  "symptoms",
+                          "topic":  "meningioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What symptoms can meningiomas cause?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q16",
+                          "category":  "classification_grade",
+                          "topic":  "meningioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "How are meningiomas classified into grades?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q17",
+                          "category":  "imaging_features",
+                          "topic":  "meningioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What imaging features can meningioma show on MRI?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q18",
+                          "category":  "prognosis",
+                          "topic":  "meningioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What factors may affect meningioma prognosis?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q19",
+                          "category":  "diagnosis",
+                          "topic":  "meningioma",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "How are meningiomas diagnosed?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q20",
+                          "category":  "definition",
+                          "topic":  "pituitary",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What is a pituitary tumor?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q21",
+                          "category":  "hormone_effects",
+                          "topic":  "pituitary",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "How can pituitary tumors affect hormone levels?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q22",
+                          "category":  "symptoms_effects",
+                          "topic":  "pituitary",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What visual problems can pituitary tumors cause?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q23",
+                          "category":  "symptoms_effects",
+                          "topic":  "pituitary",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What symptoms may result from pituitary hormone changes?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q24",
+                          "category":  "diagnosis",
+                          "topic":  "pituitary",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "How are pituitary tumors evaluated?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q25",
+                          "category":  "diagnosis",
+                          "topic":  "general",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What are common ways brain tumors are diagnosed?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q26",
+                          "category":  "imaging",
+                          "topic":  "general",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What role does MRI play when investigating brain tumors?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q27",
+                          "category":  "comparison_imaging",
+                          "topic":  "general",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What is the difference between MRI and CT in brain tumor assessment?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q28",
+                          "category":  "risk_factors",
+                          "topic":  "general",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What are possible risk factors for brain tumors?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q29",
+                          "category":  "treatment",
+                          "topic":  "general",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "What treatment approaches may be used for brain tumors?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q30",
+                          "category":  "symptoms_location",
+                          "topic":  "general",
+                          "split":  "development",
+                          "origin":  "new",
+                          "question":  "How can tumor location influence symptoms?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q31",
+                          "category":  "comparison_tumor_types",
+                          "topic":  "glioma_meningioma",
+                          "split":  "test",
+                          "origin":  "heldout",
+                          "question":  "Explain the difference between glioma and meningioma.",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q32",
+                          "category":  "symptoms_mechanism",
+                          "topic":  "general",
+                          "split":  "test",
+                          "origin":  "heldout",
+                          "question":  "Can a brain tumor affect a person\u0027s vision, and why?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q33",
+                          "category":  "classification_grade",
+                          "topic":  "general",
+                          "split":  "test",
+                          "origin":  "heldout",
+                          "question":  "What does tumor grade tell clinicians about a brain tumor?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q34",
+                          "category":  "imaging_information",
+                          "topic":  "general",
+                          "split":  "test",
+                          "origin":  "heldout",
+                          "question":  "What information can brain MRI provide about a tumor?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q35",
+                          "category":  "symptoms_effects",
+                          "topic":  "pituitary",
+                          "split":  "test",
+                          "origin":  "heldout",
+                          "question":  "How might a pituitary tumor change a person\u0027s body beyond headaches?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q36",
+                          "category":  "diagnosis_procedure",
+                          "topic":  "general",
+                          "split":  "test",
+                          "origin":  "heldout",
+                          "question":  "What is the role of biopsy or tissue examination in brain tumor diagnosis?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q37",
+                          "category":  "growth_behavior_grade",
+                          "topic":  "meningioma",
+                          "split":  "test",
+                          "origin":  "heldout",
+                          "question":  "How may meningioma behavior differ across tumor grades?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q38",
+                          "category":  "diagnosis_assessment",
+                          "topic":  "glioma",
+                          "split":  "test",
+                          "origin":  "heldout",
+                          "question":  "What kinds of information help doctors assess a glioma?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q39",
+                          "category":  "symptoms_mechanism",
+                          "topic":  "general",
+                          "split":  "test",
+                          "origin":  "heldout",
+                          "question":  "What can cause symptoms such as seizures or headaches in someone with a brain tumor?",
+                          "answerability_review":  "pending"
+                      },
+                      {
+                          "question_id":  "Q40",
+                          "category":  "hormone_effects",
+                          "topic":  "pituitary",
+                          "split":  "test",
+                          "origin":  "heldout",
+                          "question":  "What should someone understand about pituitary tumors and hormone secretion?",
+                          "answerability_review":  "pending"
+                      }
+                  ]
+}
